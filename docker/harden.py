@@ -170,19 +170,21 @@ def harden(inputs):
     with tempfile.TemporaryDirectory(prefix="runner-security-") as temporary:
         work = Path(temporary)
         runner = Path("/opt/actions-runner")
-        for slot, key in (("node20", "node_compat"), ("node24", "node24")):
-            node_archive = download(inputs[key], work / (slot + ".tar.xz"))
-            runtime = runner / "externals" / slot
-            with tarfile.open(node_archive) as stream:
-                stream.extractall(work / slot, filter="data")
-            source = next((work / slot).iterdir())
-            # OverlayFS cannot rename a populated directory from a lower image
-            # layer. The verified replacement is extracted before discarding
-            # the old runtime.
-            if not (source / "bin/node").is_file():
-                raise ValueError("replacement Node runtime is incomplete")
-            shutil.rmtree(runtime)
-            shutil.copytree(source, runtime)
+        # Upstream runner v2.339.0 removed the node20 slot; node24 runs every
+        # node12/16/20/24 action, so it is the only glibc runtime to replace.
+        slot = "node24"
+        node_archive = download(inputs[slot], work / (slot + ".tar.xz"))
+        runtime = runner / "externals" / slot
+        with tarfile.open(node_archive) as stream:
+            stream.extractall(work / slot, filter="data")
+        source = next((work / slot).iterdir())
+        # OverlayFS cannot rename a populated directory from a lower image
+        # layer. The verified replacement is extracted before discarding
+        # the old runtime.
+        if not (source / "bin/node").is_file():
+            raise ValueError("replacement Node runtime is incomplete")
+        shutil.rmtree(runtime)
+        shutil.copytree(source, runtime)
         upgrade_runner_assemblies(runner / "bin", inputs["nuget"], work)
         # The AMD64 runner also ships musl runtimes for Alpine job containers.
         # They cannot run or be patched on this glibc image, and the ARM64

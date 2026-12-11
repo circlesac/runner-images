@@ -141,9 +141,7 @@ def resolve(node_versions, npm_version, arch):
             "sha256": hashlib.sha256(fetch(url)).hexdigest(),
         }
     return {
-        # Runner slot -> patched Node release. The node20 slot keeps its
-        # established Node 22 replacement; node24 follows the newest 24.x.
-        "node_compat": node_archive(node_versions, 22, arch),
+        # Runner slot -> patched Node release; node24 follows the newest 24.x.
         "node24": node_archive(node_versions, 24, arch),
         "npm_version": npm_version,
         # Runner.Worker's ASP.NET helpers, matching upstream's unreleased bump.
