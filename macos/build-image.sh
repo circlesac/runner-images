@@ -30,7 +30,10 @@ reference_revision=$(git -C "$(dirname "$reference")" rev-parse HEAD)
 	exit 1
 }
 for command in tart curl jq python3; do command -v "$command" >/dev/null; done
-image_exists() { tart list --quiet | grep -Fxq -- "$1"; }
+image_exists() {
+	local names
+	names=$(tart list --quiet) && grep -Fxq -- "$1" <<<"$names"
+}
 active=$(tart list --format json | python3 -c 'import json,sys; print(sum(v["State"] == "running" for v in json.load(sys.stdin)))')
 if ((active >= 2)); then
 	echo 'Both macOS VM slots are occupied; retry when a slot is free.' >&2
