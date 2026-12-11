@@ -33,6 +33,7 @@ def local(example, monkeypatch):
         "dirty": False,
         "occupied": False,
         "release_done": False,
+        "images": {},
     }
 
     def invoke(command, directory, env, *, output=False):
@@ -49,7 +50,13 @@ def local(example, monkeypatch):
             if state["occupied"]:
                 state["occupied"] = False
                 return json.dumps([{"State": "running"}] * 2)
-            return "[]"
+            return json.dumps(
+                [{"Name": n, "State": s} for n, s in state["images"].items()]
+            )
+        if command[:2] == ["tart", "delete"]:
+            if state["fail"] == "delete" or command[2] not in state["images"]:
+                raise subprocess.CalledProcessError(1, command)
+            del state["images"][command[2]]
         if command[:2] == ["bash", "macos/build-image.sh"]:
             image = command[2]
             bundle = root / "artifacts/tart" / image
@@ -57,6 +64,7 @@ def local(example, monkeypatch):
             shutil.copytree(seed, bundle)
             if state["fail"] == "build":
                 raise subprocess.CalledProcessError(1, command)
+            state["images"][image] = "stopped"
             qualify(
                 bundle, image_directory, {**metadata, "image": image, "run_url": ""}
             )
@@ -555,3 +563,70 @@ def test_bootstrap_refreshes_recoverable_source_and_preserves_publication(
     assert log.exists() == (phase in ("failed", "released"))
     if phase == "failed":
         assert saved["input_id"] == before
+
+
+def test_verified_release_deletes_only_this_checkouts_stopped_local_images(local):
+    root, state = local
+    state["fail"] = "upload"
+    with pytest.raises(subprocess.CalledProcessError):
+        local_build.rebuild(root, "xcode")
+    superseded = json.loads((root / "artifacts/rebuild.json").read_text())["image"]
+    running = "macos-26-xcode-local-" + "1" * 32
+    foreign = "macos-26-xcode-local-" + "2" * 32  # Another factory's build.
+    other_profile = "macos-26-xcode-android-local-" + "3" * 32
+    for image in (running, other_profile):
+        (root / "artifacts/tart" / image).mkdir(parents=True)
+    state["images"].update(
+        {
+            running: "running",
+            foreign: "stopped",
+            other_profile: "stopped",
+            "fleet-image": "stopped",
+        }
+    )
+    state["new_inputs"] = True
+    state["fail"] = ""
+    local_build.rebuild(root, "xcode")
+    current = json.loads((root / "artifacts/rebuild.json").read_text())
+    assert current["done"] and current["image"] != superseded
+    assert set(state["images"]) == {running, foreign, other_profile, "fleet-image"}
+    deleted = [c[2] for c in state["calls"] if c[:2] == ["tart", "delete"]]
+    assert sorted(deleted) == sorted([superseded, current["image"]])
+    # Diagnostics bundles stay; only the redundant VM copies are removed.
+    assert (root / "artifacts/tart" / current["image"] / "qualification.json").exists()
+    before = len(state["calls"])
+    local_build.rebuild(root, "xcode")
+    assert not any(c[:2] == ["tart", "delete"] for c in state["calls"][before:])
+
+
+def test_pending_journal_image_is_never_deleted(local):
+    root, state = local
+    image = "macos-26-xcode-local-" + "4" * 32
+    (root / "artifacts/tart" / image).mkdir(parents=True)
+    (root / "artifacts/rebuild.json").write_text(json.dumps({"image": image}))
+    state["images"][image] = "stopped"
+    local_build.remove_local_images(root, "xcode", {})
+    assert image in state["images"]
+
+
+@pytest.mark.parametrize("failure", ["delete", "gone", "list"])
+def test_cleanup_failure_never_fails_completed_release(
+    local, monkeypatch, capsys, failure
+):
+    root, state = local
+    original = local_build.invoke
+
+    def invoke(command, directory, env, *, output=False):
+        if command[:2] == ["tart", "delete"] and failure == "gone":
+            state["images"].clear()  # Removed concurrently after listing.
+        if command[:2] == ["tart", "list"] and failure == "list":
+            if any(c[:3] == ["gh", "run", "watch"] for c in state["calls"]):
+                raise OSError("tart unavailable")
+        return original(command, directory, env, output=output)
+
+    monkeypatch.setattr(local_build, "invoke", invoke)
+    if failure == "delete":
+        state["fail"] = "delete"
+    local_build.rebuild(root, "xcode")
+    assert json.loads((root / "artifacts/rebuild.json").read_text())["done"]
+    assert "Warning" in capsys.readouterr().out

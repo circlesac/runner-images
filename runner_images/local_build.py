@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -64,6 +65,43 @@ def consume_release(
     invoke([*cast(list[str], command), str(receipt.parent.resolve())], root, env)
 
 
+def remove_local_images(root: Path, profile: str, env: dict[str, str]) -> None:
+    """Delete this checkout's stopped local images once a release is verified.
+
+    GHCR holds the released image, so the local copy is redundant. Only images
+    this checkout built (they have a bundle under artifacts/tart) are eligible;
+    bundles stay as diagnostics. Another factory's images, running images and
+    the active journal's unfinished image are never touched. Failure only warns:
+    the release is already complete.
+    """
+    try:
+        journal = root / "artifacts/rebuild.json"
+        state = read_object(journal) if journal.exists() else {}
+        pending = None if state.get("done") else state.get("image")
+        name = re.compile(rf"macos-26-{re.escape(profile)}-local-[0-9a-f]{{32}}")
+        machines = cast(
+            list[dict[str, object]],
+            json.loads(
+                invoke(["tart", "list", "--format", "json"], root, env, output=True)
+            ),
+        )
+        for machine in machines:
+            image = str(machine.get("Name"))
+            if (
+                machine.get("State") == "stopped"
+                and name.fullmatch(image)
+                and image != pending
+                and (root / "artifacts/tart" / image).is_dir()
+            ):
+                try:
+                    invoke(["tart", "delete", image], root, env)
+                    print(f"Deleted local image {image}; GHCR holds the release.")
+                except (OSError, subprocess.CalledProcessError) as error:
+                    print(f"Warning: could not delete local image {image}: {error}")
+    except Exception as error:  # Cleanup must never fail a completed release.
+        print(f"Warning: local image cleanup skipped: {error}")
+
+
 def rebuild(root: Path, profile: str) -> None:
     if profile not in ("xcode", "xcode-android"):
         raise ValueError("unknown image profile")
@@ -102,6 +140,7 @@ def perform(root: Path, profile: str) -> None:
         consume_release(root, profile, receipt, env)
         state["done"] = True
         save()
+        remove_local_images(root, profile, env)
         print(f"Release adoption completed: {released['url']}")
         return
 
@@ -142,6 +181,7 @@ def perform(root: Path, profile: str) -> None:
                 consume_release(root, profile, path, env)
                 state["done"] = True
                 save()
+                remove_local_images(root, profile, env)
                 print(f"Already released: {released['url']}")
                 return
         if not state:
@@ -344,6 +384,7 @@ def perform(root: Path, profile: str) -> None:
     consume_release(root, profile, receipt, env)
     state["done"] = True
     save()
+    remove_local_images(root, profile, env)
     print(
         f"Release and issue reconciliation completed: https://github.com/circlesac/runner-images/actions/runs/{run_id}"
     )
