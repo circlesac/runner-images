@@ -373,3 +373,64 @@ def test_runner_assembly_upgrade_refuses_an_unexpected_reference(tmp_path):
         )
     with pytest.raises(ValueError, match="fixed file version"):
         hardening.file_version(b"MZ-no-version")
+
+
+def node_release(tmp_path, name):
+    import io
+    import tarfile
+
+    archive = tmp_path / f"{name}.tar.xz"
+    with tarfile.open(archive, "w:xz") as stream:
+        data = f"#!/bin/sh\necho {name}\n".encode()
+        member = tarfile.TarInfo(f"{name}/bin/node")
+        member.size = len(data)
+        member.mode = 0o755
+        stream.addfile(member, io.BytesIO(data))
+    return archive
+
+
+def runner_externals(tmp_path, *slots):
+    externals = tmp_path / "externals"
+    for slot in slots:
+        (externals / slot / "bin").mkdir(parents=True)
+        (externals / slot / "bin/node").write_text("old")
+    return externals
+
+
+def test_node_replacement_follows_the_slots_the_runner_ships(tmp_path, monkeypatch):
+    externals = runner_externals(tmp_path, "node24", "node24_alpine")
+    work = tmp_path / "work"
+    work.mkdir()
+    release = node_release(tmp_path, "node-v24.99.0-linux-x64")
+    fetched = []
+    monkeypatch.setattr(
+        hardening,
+        "download",
+        lambda item, destination: fetched.append(item["url"]) or release,
+    )
+
+    hardening.replace_node_runtimes(externals, {"node24": {"url": "n24"}}, work)
+
+    assert fetched == ["n24"]
+    assert sorted(p.name for p in externals.iterdir()) == ["node24"]
+    assert "node-v24.99.0" in (externals / "node24/bin/node").read_text()
+
+
+def test_node_slot_without_a_patched_release_fails_before_any_change(
+    tmp_path, monkeypatch
+):
+    externals = runner_externals(tmp_path, "node24", "node26")
+    monkeypatch.setattr(hardening, "download", pytest.fail)
+
+    with pytest.raises(ValueError, match="node26"):
+        hardening.replace_node_runtimes(externals, {"node24": {}}, tmp_path)
+
+    assert (externals / "node24/bin/node").read_text() == "old"
+    assert (externals / "node26/bin/node").read_text() == "old"
+
+
+def test_runner_without_node_runtimes_is_rejected(tmp_path):
+    externals = runner_externals(tmp_path, "node24_alpine")
+
+    with pytest.raises(ValueError, match="no Node runtime"):
+        hardening.replace_node_runtimes(externals, {"node24": {}}, tmp_path)
