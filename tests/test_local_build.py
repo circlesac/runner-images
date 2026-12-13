@@ -38,6 +38,11 @@ def local(example, monkeypatch):
 
     def invoke(command, directory, env, *, output=False):
         state["calls"].append(command)
+        if command[:3] == ["gh", "workflow", "view"]:
+            # gh 2.96+ rejects --ref without --yaml.
+            if "--ref" in command and "--yaml" not in command:
+                raise subprocess.CalledProcessError(1, command)
+            return "synthetic finalizer"
         if command[:3] == ["gh", "auth", "token"]:
             return "synthetic-secret"
         if command[:3] == ["gh", "api", "user"]:
