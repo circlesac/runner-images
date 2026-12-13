@@ -47,10 +47,12 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      # A single matched artifact is extracted without its own directory, so
+      # name each recorded label and keep the reference-<label>/ layout.
       - uses: actions/download-artifact@v8
         with:
-          pattern: reference-*
-          path: ${{ runner.temp }}/observations
+          name: reference-macos-26
+          path: ${{ runner.temp }}/observations/reference-macos-26
       - name: Record changed inventories in Git
         env:
           OBSERVATIONS: ${{ runner.temp }}/observations
