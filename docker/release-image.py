@@ -6,7 +6,12 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from runner_images.sbom import package_sbom  # noqa: E402
+from runner_images.sbom import write_attestation_sbom as write_sbom  # noqa: E402
 
 
 def command(*args, **kwargs):
@@ -44,43 +49,8 @@ def checked_receipt(bundle):
     return receipt
 
 
-def package_sbom(full):
-    """Sign every package plus a checksum binding the complete file-level SBOM."""
-    document = json.loads(full.read_text())
-    source_namespace = document["documentNamespace"]
-    removed = {
-        item["SPDXID"]
-        for kind in ("files", "snippets")
-        for item in document.pop(kind, [])
-    }
-    for package in document["packages"]:
-        package["filesAnalyzed"] = False
-        package.pop("hasFiles", None)
-        package.pop("licenseInfoFromFiles", None)
-        package.pop("packageVerificationCode", None)
-    document["relationships"] = [
-        relationship
-        for relationship in document.get("relationships", [])
-        if relationship["spdxElementId"] not in removed
-        and relationship["relatedSpdxElement"] not in removed
-    ]
-    document["documentNamespace"] = source_namespace + "/package-attestation"
-    document.setdefault("externalDocumentRefs", []).append(
-        {
-            "externalDocumentId": "DocumentRef-Full-SBOM",
-            "spdxDocument": source_namespace,
-            "checksum": {"algorithm": "SHA256", "checksumValue": file_hash(full)},
-        }
-    )
-    return document
-
-
 def write_attestation_sbom(bundle):
-    document = package_sbom(bundle / "sbom.spdx.json")
-    data = json.dumps(document, separators=(",", ":")) + "\n"
-    if len(data.encode()) > 16 * 1024 * 1024:
-        raise ValueError("package SBOM exceeds the attestation service limit")
-    (bundle / "sbom.attestation.spdx.json").write_text(data)
+    write_sbom(bundle / "sbom.spdx.json", bundle / "sbom.attestation.spdx.json")
 
 
 def existing(identity):

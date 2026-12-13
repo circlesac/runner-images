@@ -11,6 +11,7 @@ from typing import cast
 from runner_images.qualification import digest, read_object, record
 from runner_images.rebuild import gh
 from runner_images.registry import record_publication
+from runner_images.sbom import package_sbom, write_attestation_sbom
 
 
 def qualification_path(root: Path, key: str) -> Path:
@@ -61,6 +62,11 @@ def prepare(root: Path, key: str) -> dict[str, str]:
         or read_object(bundle / "sbom.spdx.json").get("spdxVersion") != "SPDX-2.3"
     ):
         raise ValueError("release requires a qualification-bound guest SBOM")
+    # The complete file-level SBOM exceeds the attestation size limit; sign the
+    # package inventory, which carries the full document's SHA256.
+    write_attestation_sbom(
+        bundle / "sbom.spdx.json", workspace / "sbom.attestation.spdx.json"
+    )
     destination = record(bundle, trusted, source)
     record_publication(bundle, trusted, destination)
     publication = read_object(bundle / "publication.json")
@@ -131,11 +137,16 @@ def publish_release(root: Path) -> dict[str, str]:
         for name in (
             "provenance.json",
             "provenance.sigstore.json",
+            "sbom.attestation.spdx.json",
             "sbom.sigstore.json",
         )
     )
     if any(not path.is_file() or not path.stat().st_size for path in assets):
         raise ValueError("release checks/attestations are incomplete")
+    if json.loads(
+        (workspace / "sbom.attestation.spdx.json").read_text()
+    ) != package_sbom(original / "sbom.spdx.json"):
+        raise ValueError("attested SBOM differs from the qualified SBOM")
     release = existing_release(identity)
     if release is None:
         target = workspace / "version.go"

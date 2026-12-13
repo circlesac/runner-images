@@ -33,7 +33,14 @@ def uploaded(example, monkeypatch):
         image="macos-26-xcode-local-" + "b" * 32,
     )
     (bundle / "sbom.spdx.json").write_text(
-        json.dumps({"spdxVersion": "SPDX-2.3", "packages": [{"name": "example-tool"}]})
+        json.dumps(
+            {
+                "spdxVersion": "SPDX-2.3",
+                "documentNamespace": "https://example.com/guest",
+                "packages": [{"SPDXID": "SPDXRef-tool", "name": "example-tool"}],
+                "files": [{"SPDXID": "SPDXRef-file", "fileName": "tool"}],
+            }
+        )
     )
     qualify(bundle, image, metadata)
     finalize(bundle, image)
@@ -174,6 +181,26 @@ def test_missing_attestations_or_invalid_version_cannot_publish(uploaded, monkey
     signed_assets(root)
     state["version"] = "invalid-version"
     with pytest.raises(ValueError, match="CalVer"):
+        release.publish_release(root)
+    assert not state["releases"]
+
+
+def test_attested_sbom_is_package_inventory_bound_to_qualified_sbom(
+    uploaded, monkeypatch
+):
+    root, key, _, _ = uploaded
+    release.prepare(root, key)
+    attested = root / "artifacts/release/sbom.attestation.spdx.json"
+    signed = json.loads(attested.read_text())
+    assert "files" not in signed
+    assert signed["externalDocumentRefs"][-1]["checksum"]["checksumValue"] == (
+        digest(root / key / "sbom.spdx.json")
+    )
+    signed_assets(root)
+    signed["packages"].append({"SPDXID": "SPDXRef-extra", "name": "extra"})
+    attested.write_text(json.dumps(signed))
+    state = create_github(monkeypatch)
+    with pytest.raises(ValueError, match="attested SBOM"):
         release.publish_release(root)
     assert not state["releases"]
 
