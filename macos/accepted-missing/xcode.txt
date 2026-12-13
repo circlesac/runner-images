@@ -85,11 +85,12 @@ cmd mvnDebug
 cmd mvnyjp
 cmd powershell
 cmd pwsh
-cmd python314
+cmd python315
 cmd sam
 cmd scalar
 cmd selenium-server
 cmd session-manager-plugin
+cmd update_rubygems
 cmd vcpkg
 cmd wires
 cmd yarn.cmd
