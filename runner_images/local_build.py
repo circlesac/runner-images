@@ -196,6 +196,7 @@ def perform(root: Path, profile: str) -> None:
                     "circlesac/runner-images",
                     "--ref",
                     "main",
+                    "--yaml",
                 ],
                 root,
                 env,
