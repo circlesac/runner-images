@@ -1,0 +1,76 @@
+/usr/bin/git
+/opt/homebrew/opt/gh/bin/gh
+/opt/homebrew/bin/jq
+/usr/bin/curl
+/opt/homebrew/bin/wget
+/opt/homebrew/opt/python@3.15/libexec/bin/python
+/opt/homebrew/opt/python@3.15/bin/python3
+/opt/homebrew/opt/python@3.15/libexec/bin/pip
+/opt/homebrew/bin/pipx
+/opt/homebrew/opt/node@24/bin/node
+/opt/homebrew/opt/node@24/bin/npm
+/opt/homebrew/opt/ruby@3.4/bin/ruby
+/opt/homebrew/opt/ruby@3.4/bin/gem
+/opt/homebrew/opt/ruby@3.4/bin/bundle
+/opt/homebrew/lib/ruby/gems/3.4.0/bin/fastlane
+/opt/homebrew/lib/ruby/gems/3.4.0/bin/pod
+/Users/admin/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-100000002.0.LTS/arm64/Contents/Home/bin/java
+/Users/admin/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-100000002.0.LTS/arm64/Contents/Home/bin/javac
+/Users/admin/hostedtoolcache/go/1.27.5/arm64/bin/go
+/opt/homebrew/opt/rustup/bin/rustup
+/opt/homebrew/opt/rustup/bin/rustc
+/opt/homebrew/opt/rustup/bin/cargo
+/opt/homebrew/opt/rustup/bin/rustfmt
+/opt/homebrew/opt/rustup/bin/cargo-clippy
+/opt/homebrew/opt/cmake/bin/cmake
+/opt/homebrew/opt/ninja/bin/ninja
+/usr/bin/clang
+/usr/bin/swift
+/usr/bin/xcodebuild
+/usr/bin/codesign
+/usr/bin/security
+/usr/bin/tar
+/usr/bin/gzip
+/usr/bin/unzip
+/opt/homebrew/opt/perl/bin/shasum
+Python 3.15.3
+v24.24.0
+ruby 3.4.13 (2026-11-19 revision 48857d6f2e) +PRISM [arm64-darwin25]
+go version go1.27.5 darwin/arm64
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustfmt 1.11.0-stable (20ddd01716 2026-11-25)
+clippy 0.1.100 (20ddd01716 2026-11-25)
+Xcode 27.2
+Build version 27B52
+openjdk version "21.0.13.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)
+cached: Python 3.11.* arm64
+cached: Python 3.12.* arm64
+cached: Python 3.13.* arm64
+cached: Python 3.14.* arm64
+cached: Python 3.15.* arm64
+cached: node 22.* arm64
+cached: node 24.* arm64
+cached: go 1.25.* arm64
+cached: go 1.26.* arm64
+cached: go 1.27.* arm64
+openjdk version "11.0.33.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-11.0.33.1+1 (build 11.0.33.1+1)
+OpenJDK 64-Bit Server VM Temurin-11.0.33.1+1 (build 11.0.33.1+1, mixed mode)
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+openjdk version "21.0.13.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+Android Debug Bridge version 1.0.41
+Version 37.0.3-16887417
+Installed as /Users/admin/android-sdk/platform-tools/adb
+Running on Darwin 25.6.0 (arm64)
+20.0
+
