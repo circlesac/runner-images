@@ -1,0 +1,6 @@
+{
+  "status": "uploaded",
+  "input_id": "a93ef28dae4a9ddf3a4867be86a22663faae7964d68533d52613274fbdf6b8c9",
+  "reference": "ghcr.io/circlesac/runner-images/macos-26-xcode@sha256:73ed274c547152cf33f2c61609f6180171c55b5ba7f6b76d9dd122b8d1bb669d",
+  "qualification_sha256": "ce1483b1e265f737cd1e3d5e2e63b0ca41e8ae0b6a44f62f5e6938dce4efbad5"
+}
