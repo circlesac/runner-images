@@ -56,7 +56,11 @@ def uploaded(example, monkeypatch):
     git("add", "qualifications")
     git("commit", "-m", "uploaded image evidence")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("tag", TAG, metadata["source_commit"])
     return root, str(target.relative_to(root)), metadata, git
+
+
+TAG = "tart-xcode@26.12.0"
 
 
 def signed_assets(root):
@@ -70,7 +74,7 @@ def signed_assets(root):
 
 @pytest.fixture
 def github(monkeypatch):
-    state = {"releases": [], "calls": [], "version": "26.11.0", "fail": "", "sha": ""}
+    state = {"releases": [], "calls": [], "fail": "", "sha": ""}
     original_run = subprocess.run
 
     def run(command, **kwargs):
@@ -116,7 +120,6 @@ def github(monkeypatch):
 
     monkeypatch.setattr(release, "gh", api)
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: state["version"])
     return state
 
 
@@ -124,7 +127,7 @@ def test_real_git_preparation_independent_checks_release_and_replay(
     uploaded, monkeypatch
 ):
     root, key, metadata, _ = uploaded
-    result = release.prepare(root, key)
+    result = release.prepare(root, key, TAG)
     assert result["source"] == metadata["source_commit"]
     assert result["profile"] == "xcode"
     assert "@sha256:" in result["reference"]
@@ -156,7 +159,7 @@ def test_failed_publication_keeps_completion_absent_and_replays_same_release(
     uploaded, monkeypatch, failure
 ):
     root, key, metadata, _ = uploaded
-    release.prepare(root, key)
+    release.prepare(root, key, TAG)
     signed_assets(root)
     state = create_github(monkeypatch)
     state["sha"] = metadata["source_commit"] if failure != "tag" else "0" * 40
@@ -171,25 +174,46 @@ def test_failed_publication_keeps_completion_absent_and_replays_same_release(
     assert (root / key / "release.json").exists()
 
 
-def test_missing_attestations_or_invalid_version_cannot_publish(uploaded, monkeypatch):
+def test_missing_attestations_cannot_publish(uploaded, monkeypatch):
     root, key, _, _ = uploaded
-    release.prepare(root, key)
+    release.prepare(root, key, TAG)
     state = create_github(monkeypatch)
     with pytest.raises(ValueError, match="incomplete"):
         release.publish_release(root)
     assert not state["releases"]
+
+
+def test_release_uses_the_builder_tag_at_the_qualified_source(uploaded, monkeypatch):
+    root, key, metadata, git = uploaded
+    for tag in ("tart-xcode-android@26.12.0", "tart-xcode@latest", "v26.12.0"):
+        with pytest.raises(ValueError, match="invalid release tag"):
+            release.prepare(root, key, tag)
+    with pytest.raises(subprocess.CalledProcessError):
+        release.prepare(root, key, "tart-xcode@26.12.9")
+    git("commit", "--allow-empty", "-m", "later main")
+    git("tag", "tart-xcode@26.12.1", "HEAD")
+    with pytest.raises(ValueError, match="different source"):
+        release.prepare(root, key, "tart-xcode@26.12.1")
+    release.prepare(root, key, TAG)
     signed_assets(root)
-    state["version"] = "invalid-version"
+    state = create_github(monkeypatch)
+    state["sha"] = metadata["source_commit"]
+    release.publish_release(root)
+    create = next(c for c in state["calls"] if c[:3] == ["gh", "release", "create"])
+    assert create[3] == TAG and "--verify-tag" in create and "--target" not in create
+
+
+def test_oneup_output_becomes_a_profile_tag():
+    assert release.release_tag("xcode", "noise\n26.12.0\n") == "tart-xcode@26.12.0"
     with pytest.raises(ValueError, match="CalVer"):
-        release.publish_release(root)
-    assert not state["releases"]
+        release.release_tag("xcode", "invalid-version")
 
 
 def test_attested_sbom_is_package_inventory_bound_to_qualified_sbom(
     uploaded, monkeypatch
 ):
     root, key, _, _ = uploaded
-    release.prepare(root, key)
+    release.prepare(root, key, TAG)
     attested = root / "artifacts/release/sbom.attestation.spdx.json"
     signed = json.loads(attested.read_text())
     assert "files" not in signed
@@ -221,7 +245,7 @@ def test_preparation_refuses_untrusted_paths_sources_and_sbom(uploaded):
     original.write_text(saved)
     (root / key / "sbom.spdx.json").write_text("{}")
     with pytest.raises(ValueError, match="SBOM"):
-        release.prepare(root, key)
+        release.prepare(root, key, TAG)
 
 
 def test_release_pagination_and_prerelease_refusal(monkeypatch):
@@ -275,12 +299,14 @@ def test_prepare_rejects_non_main_source_and_invalid_local_identity(uploaded):
         return str(target.relative_to(root))
 
     with pytest.raises(ValueError, match="local-build"):
-        release.prepare(root, changed_receipt(run_url="https://example.com/untrusted"))
+        release.prepare(
+            root, changed_receipt(run_url="https://example.com/untrusted"), TAG
+        )
     with pytest.raises(ValueError, match="source commit"):
-        release.prepare(root, changed_receipt(source_commit="main"))
+        release.prepare(root, changed_receipt(source_commit="main"), TAG)
     git("checkout", "-b", "untrusted-source")
     git("commit", "--allow-empty", "-m", "not on main")
     side_commit = git("rev-parse", "HEAD")
     git("checkout", "main")
     with pytest.raises(subprocess.CalledProcessError):
-        release.prepare(root, changed_receipt(source_commit=side_commit))
+        release.prepare(root, changed_receipt(source_commit=side_commit), TAG)

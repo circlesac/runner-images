@@ -11,9 +11,11 @@ import time
 import uuid
 from pathlib import Path
 from typing import cast
+from urllib.parse import quote
 
 from runner_images.qualification import digest, read_object
 from runner_images.rebuild import input_id
+from runner_images.release import oneup_command, release_tag
 
 
 def invoke(
@@ -289,6 +291,62 @@ def perform(root: Path, profile: str) -> None:
         )
         state["recorded"] = True
         save()
+    if not state.get("tag"):
+        # Tag here with the maintainer's login: GITHUB_TOKEN cannot create a ref
+        # at a source whose workflow files differ from main's, which happens
+        # whenever main's workflows change during a build.
+        invoke(["git", "fetch", "origin", "--tags", "--force"], root, env)
+        version_file = root / "artifacts/release-version.go"
+        version_file.write_text('package release\nconst Version = "0.0.0"\n')
+        state["tag"] = release_tag(
+            profile,
+            invoke(
+                oneup_command(profile, version_file),
+                root,
+                env,
+                output=True,
+            ),
+        )
+        save()
+    tag = str(state["tag"])
+    if not state.get("tagged"):
+        try:
+            invoke(
+                [
+                    "gh",
+                    "api",
+                    "--method",
+                    "POST",
+                    "repos/circlesac/runner-images/git/refs",
+                    "-f",
+                    f"ref=refs/tags/{tag}",
+                    "-f",
+                    f"sha={source}",
+                ],
+                root,
+                env,
+                output=True,
+            )
+        except subprocess.CalledProcessError as error:
+            # A replay after a lost response finds its own tag; anything else fails.
+            existing = invoke(
+                [
+                    "gh",
+                    "api",
+                    f"repos/circlesac/runner-images/git/ref/tags/{quote(tag)}",
+                    "--jq",
+                    ".object.sha",
+                ],
+                root,
+                env,
+                output=True,
+            )
+            if existing != source:
+                raise ValueError(
+                    f"release tag {tag} points to a different commit"
+                ) from error
+        state["tagged"] = True
+        save()
     title = f"Release Tart {qualification}"
 
     def find_run() -> dict[str, object] | None:
@@ -322,8 +380,18 @@ def perform(root: Path, profile: str) -> None:
         return next((run for run in runs if run.get("displayTitle") == title), None)
 
     run = find_run()
+    failed = None
+    if (
+        run is not None
+        and run.get("status") == "completed"
+        and run.get("conclusion") != "success"
+    ):
+        # Dispatch again instead of rerunning: a rerun replays the failed run's
+        # workflow revision and misses fixes merged since.
+        failed = run["databaseId"]
+        run = None
     if run is None:
-        if not state.get("dispatched"):
+        if not state.get("dispatched") or failed is not None:
             invoke(
                 [
                     "gh",
@@ -334,6 +402,8 @@ def perform(root: Path, profile: str) -> None:
                     "circlesac/runner-images",
                     "--ref",
                     "main",
+                    "-f",
+                    f"tag={tag}",
                     "-f",
                     f"qualification={qualification}",
                 ],
@@ -346,17 +416,13 @@ def perform(root: Path, profile: str) -> None:
         while run is None and time.monotonic() < deadline:
             time.sleep(2)
             run = find_run()
+            if run is not None and run["databaseId"] == failed:
+                run = None
         if run is None:
             raise TimeoutError(
                 "release was requested; rerun the same issue command to reconnect"
             )
     run_id = str(run["databaseId"])
-    if run.get("status") == "completed" and run.get("conclusion") != "success":
-        invoke(
-            ["gh", "run", "rerun", run_id, "--repo", "circlesac/runner-images"],
-            root,
-            env,
-        )
     invoke(
         [
             "gh",
