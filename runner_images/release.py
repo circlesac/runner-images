@@ -14,6 +14,30 @@ from runner_images.registry import record_publication
 from runner_images.sbom import package_sbom, write_attestation_sbom
 
 
+def oneup_command(profile: str, target: Path) -> list[str]:
+    """Next CalVer from this profile's existing release tags."""
+    return [
+        "npx",
+        "--yes",
+        "@circlesac/oneup@^26.10.0",
+        "version",
+        "--source",
+        "git",
+        "--tag-prefix",
+        f"tart-{profile}@",
+        "--target",
+        str(target),
+    ]
+
+
+def release_tag(profile: str, oneup_output: str) -> str:
+    lines = oneup_output.strip().splitlines()
+    version = lines[-1] if lines else ""
+    if not re.fullmatch(r"[0-9]{2}\.[0-9]{1,2}\.[0-9]+", version):
+        raise ValueError("oneup returned an invalid CalVer")
+    return f"tart-{profile}@{version}"
+
+
 def qualification_path(root: Path, key: str) -> Path:
     if not re.fullmatch(r"qualifications/tart/(xcode|xcode-android)/[a-f0-9]{64}", key):
         raise ValueError("invalid qualification path")
@@ -25,7 +49,7 @@ def qualification_path(root: Path, key: str) -> Path:
     return path
 
 
-def prepare(root: Path, key: str) -> dict[str, str]:
+def prepare(root: Path, key: str, tag: str) -> dict[str, str]:
     original = qualification_path(root, key)
     receipt = read_object(original / "qualification.json")
     build = cast(dict[str, str], receipt["build"])
@@ -39,6 +63,21 @@ def prepare(root: Path, key: str) -> dict[str, str]:
         cwd=root,
         check=True,
     )
+    # The local builder creates the tag: GITHUB_TOKEN cannot create a ref at a
+    # commit whose workflow files differ from main's.
+    if not re.fullmatch(
+        rf"tart-{re.escape(build['profile'])}@[0-9]{{2}}\.[0-9]{{1,2}}\.[0-9]+", tag
+    ):
+        raise ValueError("invalid release tag")
+    tagged = subprocess.run(
+        ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if tagged != source:
+        raise ValueError("release tag points to a different source")
     workspace = root / "artifacts/release"
     workspace.mkdir(parents=True, exist_ok=True)
     trusted = workspace / "source"
@@ -87,6 +126,7 @@ def prepare(root: Path, key: str) -> dict[str, str]:
         "digest": reference.split("@")[1],
         "bundle": str(bundle),
         "input_id": str(publication["input_id"]),
+        "tag": tag,
     }
     (workspace / "prepared.json").write_text(json.dumps(result) + "\n")
     return result
@@ -149,32 +189,8 @@ def publish_release(root: Path) -> dict[str, str]:
         raise ValueError("attested SBOM differs from the qualified SBOM")
     release = existing_release(identity)
     if release is None:
-        target = workspace / "version.go"
-        target.write_text('package release\nconst Version = "0.0.0"\n')
-        version = (
-            subprocess.check_output(
-                [
-                    "npx",
-                    "--yes",
-                    "@circlesac/oneup@^26.10.0",
-                    "version",
-                    "--source",
-                    "git",
-                    "--tag-prefix",
-                    f"tart-{prepared['profile']}@",
-                    "--target",
-                    str(target),
-                ],
-                cwd=root,
-                text=True,
-                timeout=180,
-            )
-            .strip()
-            .splitlines()[-1]
-        )
-        if not re.fullmatch(r"[0-9]{2}\.[0-9]{1,2}\.[0-9]+", version):
-            raise ValueError("oneup returned an invalid CalVer")
-        tag = f"tart-{prepared['profile']}@{version}"
+        tag = str(prepared["tag"])
+        version = tag.split("@", 1)[1]
         notes = workspace / "notes.md"
         notes.write_text(
             f"<!-- runner-images:qualification:{identity} -->\n"
@@ -195,8 +211,7 @@ def publish_release(root: Path) -> dict[str, str]:
                 "--repo",
                 "circlesac/runner-images",
                 "--draft",
-                "--target",
-                str(prepared["source"]),
+                "--verify-tag",
                 "--title",
                 f"macOS 26 {prepared['profile']} {version}",
                 "--notes-file",

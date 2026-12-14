@@ -7,6 +7,10 @@ on:
         description: Git-recorded qualification path submitted by the local build command
         type: string
         required: true
+      tag:
+        description: Release tag the local build command created at the qualified source commit
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -34,9 +38,10 @@ jobs:
         id: evidence
         env:
           QUALIFICATION: ${{ inputs.qualification }}
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
           TART_REGISTRY_USERNAME: ${{ github.actor }}
-        run: python3 scripts/release-tart.py prepare "$QUALIFICATION"
+        run: python3 scripts/release-tart.py prepare "$QUALIFICATION" "$TAG"
       - uses: actions/attest@v4.2.2
         id: provenance
         with:

@@ -34,6 +34,7 @@ def local(example, monkeypatch):
         "occupied": False,
         "release_done": False,
         "images": {},
+        "tags": [],
     }
 
     def invoke(command, directory, env, *, output=False):
@@ -94,20 +95,27 @@ def local(example, monkeypatch):
             registry.record_publication(bundle, root, destination)
             if state["fail"] == "record":
                 raise subprocess.CalledProcessError(1, command)
+        if command[0] == "npx":
+            return "26.12.0"
+        if command[:4] == ["gh", "api", "--method", "POST"]:
+            state["tags"].append(command)
+            if state["fail"] == "tag":
+                raise subprocess.CalledProcessError(1, command)
+            return "{}"
+        if command[:2] == ["gh", "api"] and "/git/ref/tags/" in command[2]:
+            return state.get("existing_tag", metadata["source_commit"])
         if command[:3] == ["gh", "run", "list"]:
             return "[]" if state.get("invisible") else json.dumps(state["runs"])
         if command[:3] == ["gh", "workflow", "run"]:
             key = command[-1].split("=", 1)[1]
             state["runs"] = [
                 {
-                    "databaseId": 12345,
+                    "databaseId": 12345 + count(state, ["gh", "workflow", "run"]),
                     "displayTitle": f"Release Tart {key}",
                     "status": "in_progress",
                     "conclusion": "",
                 }
             ]
-        if command[:3] == ["gh", "run", "rerun"]:
-            state["runs"][0]["status"] = "in_progress"
         if command[:3] == ["gh", "run", "watch"]:
             if state["fail"] == "release":
                 state["runs"][0].update(status="completed", conclusion="failure")
@@ -166,9 +174,38 @@ def test_repeating_same_command_resumes_failed_stage_without_duplicate_release(
     assert count(state, ["bash", "macos/build-image.sh"]) == (
         2 if failure == "build" else 1
     )
+    # A failed release run is dispatched again so it uses main's workflow.
+    assert count(state, ["gh", "workflow", "run"]) == (2 if failure == "release" else 1)
+    assert not count(state, ["gh", "run", "rerun"])
+    assert len(state["tags"]) == 1
+
+
+def test_local_builder_tags_the_qualified_source_before_dispatch(local):
+    root, state = local
+    local_build.rebuild(root, "xcode")
+    journal = json.loads((root / "artifacts/rebuild.json").read_text())
+    assert journal["tag"] == "tart-xcode@26.12.0" and journal["tagged"]
+    created = state["tags"][0]
+    assert f"sha={journal['source']}" in created
+    assert "ref=refs/tags/tart-xcode@26.12.0" in created
+    dispatch = next(c for c in state["calls"] if c[:3] == ["gh", "workflow", "run"])
+    assert "tag=tart-xcode@26.12.0" in dispatch
+    assert state["calls"].index(created) < state["calls"].index(dispatch)
+
+
+@pytest.mark.parametrize("same_source", [True, False])
+def test_existing_tag_is_reused_only_at_the_same_source(local, same_source):
+    root, state = local
+    state["fail"] = "tag"
+    if not same_source:
+        state["existing_tag"] = "0" * 40
+        with pytest.raises(ValueError, match="different commit"):
+            local_build.rebuild(root, "xcode")
+        assert not count(state, ["gh", "workflow", "run"])
+        return
+    local_build.rebuild(root, "xcode")
+    assert json.loads((root / "artifacts/rebuild.json").read_text())["done"]
     assert count(state, ["gh", "workflow", "run"]) == 1
-    if failure == "release":
-        assert count(state, ["gh", "run", "rerun"]) == 1
 
 
 def test_host_source_and_concurrent_invocation_guard(local, monkeypatch):
@@ -199,6 +236,8 @@ def test_lost_dispatch_response_reconnects_to_existing_run(local):
     value = json.loads(journal.read_text())
     value.pop("dispatched")
     journal.write_text(json.dumps(value))
+    # The run is still going; only the journal lost the dispatch.
+    state["runs"][0].update(status="in_progress", conclusion="")
     state["fail"] = ""
     local_build.rebuild(root, "xcode")
     assert count(state, ["gh", "workflow", "run"]) == 1
