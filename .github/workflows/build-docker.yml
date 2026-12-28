@@ -21,9 +21,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       # Google's Linux Android executables are x86-64; only ARM64 needs emulation.
-      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-qemu-action@v4.4.0
         if: matrix.arch == 'arm64'
         with:
           platforms: amd64
@@ -31,7 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash docker/build-image.sh runner-candidate:ci
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: docker-image-qualification-${{ matrix.arch }}

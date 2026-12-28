@@ -27,11 +27,11 @@ jobs:
       attestations: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
       - name: Validate source, comparison, SBOM and uploaded image
@@ -65,7 +65,7 @@ jobs:
           cp "$SBOM_BUNDLE" artifacts/release/sbom.sigstore.json
           python3 scripts/release-tart.py publish
           bash scripts/commit-release.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: release-diagnostics
@@ -81,7 +81,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
           persist-credentials: false
