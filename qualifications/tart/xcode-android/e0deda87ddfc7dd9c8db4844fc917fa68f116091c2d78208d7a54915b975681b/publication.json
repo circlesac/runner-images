@@ -1,0 +1,6 @@
+{
+  "status": "uploaded",
+  "input_id": "d8fe831ad1b0e1f6124c1c7daced6b42f339dcce970fbde8d4d2204f1f5dff08",
+  "reference": "ghcr.io/circlesac/runner-images/macos-26-xcode-android@sha256:5f178a0f1017d04319de4af759b093b2072a12f8ca0663a44a8bb58419437639",
+  "qualification_sha256": "e0deda87ddfc7dd9c8db4844fc917fa68f116091c2d78208d7a54915b975681b"
+}
